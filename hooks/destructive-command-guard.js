@@ -264,7 +264,7 @@ function readCommands(text) {
     if (unbalanced) return value;
     unbalanced = true;
     i = start;
-    return '';
+    return null;
   };
 
   function readUntil(close) {
@@ -321,11 +321,14 @@ function readCommands(text) {
         i += comment.length;
       } else if (c === "'") {
         const end = text.indexOf("'", i + 1);
-        add(end < 0 ? '' : text.slice(i + 1, end));
+        if (end < 0) endCommand();
+        else add(text.slice(i + 1, end));
         i = end < 0 ? i + 1 : end + 1;
       } else if (c === '"') {
         i++;
-        add(unbalanced ? '' : readDoubleQuoted());
+        const value = unbalanced ? null : readDoubleQuoted();
+        if (value === null) endCommand();
+        else add(value);
       } else if (c === '`') {
         i++;
         readSubstitution('`');
@@ -395,23 +398,35 @@ function expandBraces(ref) {
   return m ? m[2].split(',').map((v) => m[1] + v + m[3]) : [ref];
 }
 
-function parseRefArgs(args, shortWithValue) {
+function parseRefArgs(args, valueOption) {
   const longs = [];
   const refs = [];
   let shorts = '';
   let optionsEnded = false;
-  for (const a of args) {
-    if (optionsEnded || !/^-./.test(a)) refs.push(...expandBraces(a));
-    else if (a === '--') optionsEnded = true;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (optionsEnded || !/^-./.test(a)) {
+      refs.push(...expandBraces(a));
+      continue;
+    }
+    if (a === '--') optionsEnded = true;
     else if (/^--/.test(a)) longs.push(a);
-    else shorts += a.slice(1).split(shortWithValue)[0];
+    else shorts += a.slice(1).split(valueOption.short)[0];
+    if (/^--/.test(a) ? valueOption.longs.includes(a) : a.indexOf(valueOption.short) === a.length - 1) i++;
   }
   return { longs, shorts, refs, deletes: longs.some((o) => /^--d(?:e(?:l(?:e(?:te?)?)?)?)?$/.test(o)) };
 }
 
+const PUSH_VALUES = { short: 'o', longs: ['--push-option', '--receive-pack', '--exec', '--repo'] };
+const BRANCH_VALUES = { short: 'u', longs: [] };
+const UPDATE_REF_VALUES = { short: 'm', longs: [] };
+
+function isProtectedName(name) {
+  return /^(?:main|master|head)$/i.test(name);
+}
+
 function isProtectedRef(ref) {
-  const dst = ref.replace(/^\+/, '').split(':').pop().replace(/^(?:refs\/)?heads\//i, '');
-  return /^(?:main|master|head)$/i.test(dst);
+  return isProtectedName(ref.replace(/^\+/, '').split(':').pop().replace(/^(?:refs\/)?heads\//i, ''));
 }
 
 const FORCE_PROTECTED = { rank: RANK.deny, decision: 'deny', ruleId: 'git_force_push_protected', note: 'force push to a default branch (main/master/HEAD)' };
@@ -421,7 +436,7 @@ const DELETE_BRANCH = { rank: RANK.ask, decision: 'ask', ruleId: 'git_delete_bra
 const GC_PRUNE = { rank: RANK.ask, decision: 'ask', ruleId: 'git_gc_prune', note: 'gc --prune drops unreachable objects' };
 
 function pushDecision(args) {
-  const { longs, shorts, refs, deletes } = parseRefArgs(args, 'o');
+  const { longs, shorts, refs: [, ...refs], deletes } = parseRefArgs(args, PUSH_VALUES);
   const forceAll = shorts.includes('f') || longs.some((o) => /^--(?:for|mi)/.test(o));
   const deleteAll = deletes || shorts.includes('d');
   const forced = refs.filter((r) => forceAll || /^\+./.test(r));
@@ -435,9 +450,13 @@ function pushDecision(args) {
 
 function gitCommandDecision({ sub, args }) {
   if (sub === 'push') return pushDecision(args);
-  if (sub === 'branch' || sub === 'update-ref') {
-    const { shorts, refs, deletes } = parseRefArgs(args, 'u');
-    return (deletes || /d/i.test(shorts)) && refs.some(isProtectedRef) ? DELETE_PROTECTED : null;
+  if (sub === 'branch') {
+    const { shorts, refs, deletes } = parseRefArgs(args, BRANCH_VALUES);
+    return (deletes || /d/i.test(shorts)) && refs.some(isProtectedName) ? DELETE_PROTECTED : null;
+  }
+  if (sub === 'update-ref') {
+    const { shorts, refs } = parseRefArgs(args, UPDATE_REF_VALUES);
+    return shorts.includes('d') && refs.length && isProtectedRef(refs[0]) ? DELETE_PROTECTED : null;
   }
   if (sub === 'gc' && args.some((a) => /^--prune/.test(a))) return GC_PRUNE;
   return null;

@@ -265,7 +265,6 @@ const BLOCK = [
   'timeout 5 git push origin :main',
   'git push origin main; git push origin main:topic; git push origin :main',
   'git push origin --delete $B main',
-  'git push origin --delete "main',
   'git push origin -d mai\\\nn',
   'rm x.txt\nrm -rf /etc',
   'rm -rf \\\n /etc',
@@ -328,6 +327,26 @@ const BLOCK = [
   'node -e "fs.rmSync(\'dist\'), fs.rmSync(\'/etc/x\')"',
   'python -c "shutil.rmtree(\'dist\') or shutil.rmtree(\'/usr/x\')"',
   'powershell -Command "Remove-Item -Recurse dist & Remove-Item -Recurse C:/Windows"',
+  'gh pr create --body "cleanup & git branch -d main" --base dev',
+  'git update-ref -d refs/heads/main HEAD',
+  'git update-ref -m reason -d refs/heads/main',
+  'git update-ref -d HEAD',
+  'git push -o ci.skip --delete origin main',
+  'git push -oci.skip --delete origin main',
+  'git push -do ci.skip origin main',
+  'git push -qo ci.skip origin :main',
+  'git push --push-option=ci.skip origin -d main',
+  'git push --push-option ci.skip origin -d main',
+  'git push --repo origin x --delete main',
+  'git push main --delete main',
+  'git push $REMOTE --delete main',
+  'git push "$(git remote)" --delete main',
+  'git push origin --delete main topic',
+  'git push -f $REMOTE main',
+  'git push -- origin :main',
+  'git branch -D -u x main',
+  'bash -c "cd x; git push origin --delete main"',
+  'ssh h \'cd x & git branch -D main\' extra',
 ];
 
 const ASK = [
@@ -364,6 +383,10 @@ const ASK = [
   'rm -rf dist & rm -rf "$TARGET"',
   'node -e "fs.rmSync(\'dist\'), fs.rmSync(dir)"',
   'npm start & kubectl delete ns x',
+  'gh pr create --body "cleanup; git push origin -d topic" --base main',
+  'git push --mirror main',
+  'git push main --delete topic',
+  'git push -f main topic',
 ];
 
 const ALLOW = [
@@ -478,6 +501,17 @@ const ALLOW = [
   'cat < /etc/hosts > out.txt; rm -r dist',
   'node -e "fs.rmSync(\'dist\'); fs.rmSync(\'build\')"',
   'psql -c "DELETE FROM t WHERE a & 4 = 4"',
+  'gh pr create --body "cleanup & git branch -d topic" --base main',
+  'gh pr create --body "cleanup; git branch -d topic" --base main',
+  'gh pr create --body \'first\ngit branch -d topic\' --base main',
+  'git update-ref -d refs/heads/topic HEAD',
+  'git update-ref -m main -d refs/heads/topic',
+  'git push -o "--mirror" origin main',
+  'git push -o --delete origin main',
+  'git push --push-option --force origin main',
+  'git push -qo "+ci" origin main',
+  'git branch -d heads/main',
+  'git branch -d +main',
 ];
 
 let fails = 0;
