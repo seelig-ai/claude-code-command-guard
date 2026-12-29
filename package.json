@@ -1,6 +1,6 @@
 {
   "name": "claude-code-command-guard",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Zero-dependency Claude Code PreToolUse hook that blocks or asks on destructive shell commands (recursive deletes of protected paths, DB drops, force-push to main, disk wipes) with compound-command splitting and interpreter-body re-scan.",
   "keywords": [
     "claude-code",
@@ -15,11 +15,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Yodaisgaming/claude-code-command-guard.git"
+    "url": "git+https://github.com/seelig-ai/claude-code-command-guard.git"
   },
-  "homepage": "https://github.com/Yodaisgaming/claude-code-command-guard#readme",
+  "homepage": "https://github.com/seelig-ai/claude-code-command-guard#readme",
   "bugs": {
-    "url": "https://github.com/Yodaisgaming/claude-code-command-guard/issues"
+    "url": "https://github.com/seelig-ai/claude-code-command-guard/issues"
   },
   "engines": {
     "node": ">=18"
