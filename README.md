@@ -135,21 +135,21 @@ Each segment of a command is classified into the highest-severity tier it matche
 - Recursive filesystem deletes (`rm -rf`, `rm --recursive --force`, `Remove-Item -Recurse`, `rd /s`, `del /s`) whose target resolves to a protected path, plus in-script equivalents (`shutil.rmtree`, `fs.rmSync`, `os.RemoveAll`, `rimraf`, `FileUtils.rm_rf`) with a literal protected argument.
 - Database destruction: `DROP DATABASE/TABLE/SCHEMA/INDEX`, `TRUNCATE`, `DELETE FROM` without a `WHERE`, `dropdb`, Redis `FLUSHALL`/`FLUSHDB`, the same fed through a client's query flag (`mysql -e`, `psql -c`, `sqlcmd -Q`, `clickhouse-client --query`, `sqlite3 db "..."`, including behind `sudo`/`env`/`nice` wrappers), WordPress `wp db drop/reset` and `wp site empty`.
 - Disk and device: `dd of=/dev/...`, `mkfs`, `shred`, `truncate -s0`, redirect into a raw device, `Format-Volume`, `format X:`, `diskpart`, `vssadmin delete` (the ransomware shadow-copy pattern).
-- Git history destruction: `git push --force`/`-f`/`--force-with-lease` and refspec `+branch` pushes to `main`/`master`/`HEAD`; remote branch deletion of a default branch (`git push --delete main`, `git push origin :main`, `-d master`, full `refs/heads/main` refspecs); `git reset --hard` combined with a push in the same command.
+- Git history destruction: `git push --force`/`-f`/`--force-with-lease` and refspec `+branch` pushes to `main`/`master`/`HEAD`; remote branch deletion of a default branch (`git push --delete main`, `git push origin :main`, `-d master`, full `refs/heads/main` refspecs) and local deletion of one (`git branch -d/-D/--delete main`, `git update-ref -d refs/heads/main`); `git reset --hard` combined with a push in the same command.
 - Obfuscated execution: `curl|wget|iwr ... | bash/sh/python`, `eval "$(... base64 -d)"`, fork bombs.
 
 **Asked (surfaces for confirmation):**
 
 - Recursive deletes outside any known-safe zone (unknown territory: neither protected nor recognized-safe).
 - Cloud and infra mutations: `vercel remove`, `railway down/delete`, `wrangler/cloudflare delete`, `terraform destroy/apply`, `kubectl delete`, `helm delete/uninstall`, `docker prune`, destructive `aws`/`gcloud`/`az` verbs.
-- Recoverable-but-risky git: force-push to a non-default branch, `reset --hard`, `clean -f`, `filter-branch`/`filter-repo`, `reflog expire`, `gc --prune`, `remote rm`.
+- Recoverable-but-risky git: force-push to a non-default branch, `push --mirror`, deletion of any other remote branch, `reset --hard`, `clean -f`, `filter-branch`/`filter-repo`, `reflog expire`, `gc --prune`, `remote rm`.
 - OS and permission changes: `reg delete`, `sc delete/stop`, `schtasks /delete`, `shutdown`/`restart`, `chmod 777`, `chmod +s`; bulk deletes via `find -delete`, `find -exec rm`, `xargs rm`.
 
 ## How it works
 
 Five mechanisms:
 
-1. **Compound-command splitting.** The command is split on `&&`, `||`, `;`, `|`, and newlines, and every segment is judged independently. `echo ok && rm -rf ~` is not safe just because it starts with `echo`.
+1. **Compound-command splitting.** The command is split on `&&`, `||`, `;`, `|`, and newlines, and every segment is judged independently. `echo ok && rm -rf ~` is not safe just because it starts with `echo`. Git pushes and branch deletes are read with their quoting and judged on their own arguments, wherever they sit in the line, so `git push origin main && git branch -d topic` is allowed while `git push origin topic && git branch -D main` is not.
 2. **Binary-path and flag normalization.** Segments are lowercased, whitespace-collapsed, and absolute tool paths are stripped (`/usr/bin/git` becomes `git`), so a full path cannot slip a rule. Flag clusters (`-rf`, `-fr`, `-Rf`) are matched as sets, not literal strings.
 3. **Interpreter-body re-scan.** The string bodies of `bash -c`, `sh -c`, `python -c`, `node -e`, `perl`, `ruby`, `php`, `powershell -Command`, and `cmd /c`, plus heredocs and `$(...)`/backtick command substitutions, are extracted and re-analyzed. A `rm -rf /` hidden inside `bash -c "..."` is caught.
 4. **Path classification, not keyword matching.** A delete is judged by resolving its target against three sets (danger, safe, unknown), not by whether the word `rm` appears. That is what lets `rm -rf node_modules` through while blocking `rm -rf ~`, and it is driven by your config.
@@ -161,11 +161,12 @@ The rule packs live in `guard-rules.js` (database, device, Windows storage/ops, 
 
 - No default-deny for every unknown verb. `cp`, `mv`, `tee`, and house aliases the rule set has not seen will pass. Moving a file is not the same as destroying its contents, and default-denying everything trades accident-prevention for constant friction. If you want that posture, add the verbs to the rule packs.
 - No dynamic-value resolution. `rm -rf "$TARGET"` is judged on the literal `"$TARGET"`, which is not a protected path, so it becomes an ask, not a block. Static analysis cannot know what the variable holds.
-- No guard on *local* branch deletion (`git branch -D main`). It is recoverable from the reflog, and the local/remote distinction is not visible in the command shape without more context than the hook keeps. Remote default-branch deletion (`git push --delete main`) is caught.
+- No guard on *local* deletion of other branches (`git branch -D topic`). It is recoverable from the reflog. Only `main`, `master` and `HEAD` are protected.
 - No network-exfiltration shape detection, and no read-side secret protection. Those are different, complementary guards. For blocking an agent from reading credential files into its context, see the sister hook [claude-code-cred-guard](https://github.com/Yodaisgaming/claude-code-cred-guard).
 
 Known accepted residuals, in the fail-closed spirit of erring toward a block:
 
+- A git command quoted as text (`echo "git push origin :main"`) is judged as if it ran, since a quoted string may be handed to a shell. The message of a `git commit -m` is only exempt while it holds no `;`, `|`, `&&` or line break.
 - SQL-keyword rules (`DROP`, `TRUNCATE`) match the keyword anywhere in a segment, so writing SQL text into a file or prose that contains the word (`echo "drop table" >> notes.txt`) can trip a block. Over-blocking a rare mention is the safe direction here, and you can rewrite or run it yourself.
 - A recursive-delete target that is a **quoted path containing spaces** (`rm -rf "C:/Program Files/app"`) may not resolve to its protected root, because target extraction splits on whitespace. Space-free system paths (`C:/Windows`, `/usr`) are unaffected.
 - The `DELETE FROM` without-`WHERE` check reads SQL from a client's command-line query flag only (`-e`/`-c`/`-Q`/`--query`/`--execute`, or a quoted SQLite argument). SQL supplied by **file or input redirection** (`psql -f drop.sql`, `mysql < script.sql`) is not parsed, since the hook does not read file contents. The keyword rules (`DROP`, `TRUNCATE`, `dropdb`) still fire on the command line itself, and this whole SQL layer sits on top of the primary filesystem/device/git protection, which does not depend on it.
@@ -176,7 +177,7 @@ Known accepted residuals, in the fail-closed spirit of erring toward a block:
 node test/matrix.test.js
 ```
 
-The suite covers block / ask / allow cases, fail-closed cases, a bad-config regression (a drive-root `safeRoots` entry must not un-protect the disk), and timing checks on three ~96-99 KB adversarial inputs (plain filler, `$(...)`-spam, and a giant interpreter body) that each must evaluate in well under a second. Every case is either a real destructive shape or a daily-driver command that must not be blocked. Protected and safe paths are exercised through a fixture config and a runtime-computed home directory, so the suite is portable across machines and CI runners. The harness fails on any unexpected exit, spawn error, or timeout: a broken hook cannot pass silently. Run it after any edit to the hook or rules.
+The suite covers block / ask / allow cases, fail-closed cases, a bad-config regression (a drive-root `safeRoots` entry must not un-protect the disk), and timing checks on adversarial inputs of up to ~99 KB (plain filler, `$(...)`-spam, a giant interpreter body, backslash runs, and thousands of repeated git commands). Every case is either a real destructive shape or a daily-driver command that must not be blocked. Protected and safe paths are exercised through a fixture config and a runtime-computed home directory, so the suite is portable across machines and CI runners. The harness fails on any unexpected exit, spawn error, or timeout: a broken hook cannot pass silently. Run it after any edit to the hook or rules.
 
 ## Uninstall
 
