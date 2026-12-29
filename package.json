@@ -15,11 +15,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Yodaisgaming/claude-code-command-guard.git"
+    "url": "git+https://github.com/seelig-ai/claude-code-command-guard.git"
   },
-  "homepage": "https://github.com/Yodaisgaming/claude-code-command-guard#readme",
+  "homepage": "https://github.com/seelig-ai/claude-code-command-guard#readme",
   "bugs": {
-    "url": "https://github.com/Yodaisgaming/claude-code-command-guard/issues"
+    "url": "https://github.com/seelig-ai/claude-code-command-guard/issues"
   },
   "engines": {
     "node": ">=18"

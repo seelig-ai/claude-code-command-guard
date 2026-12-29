@@ -69,6 +69,7 @@ function normalizeSegment(s) {
 }
 
 const MAX_INNER_PER_KIND = 200;
+const SEPARATOR = /&&|\|\||;|\n|\||(?<![<>])&(?!>)/;
 
 function extractInner(text) {
   const inners = [];
@@ -105,7 +106,7 @@ function collect(raw, depth, out) {
   const text = joinContinuations(raw);
   const whole = normalizeSegment(text);
   if (whole) out.push(whole);
-  for (const piece of text.split(/&&|\|\||;|\n|\|/)) {
+  for (const piece of text.split(SEPARATOR)) {
     const n = normalizeSegment(piece);
     if (n && n !== whole) out.push(n);
     if (out.length > MAX_SEGMENTS) throw new Error('segment explosion');
@@ -119,7 +120,7 @@ function collect(raw, depth, out) {
 }
 
 function cleanTarget(t) {
-  let v = String(t).replace(/^['"]|['"]$/g, '');
+  let v = String(t).replace(/(?<!\))\)+$/, '').replace(/^['"]|['"]$/g, '');
   v = v.replace(/\\/g, '/').toLowerCase();
   v = v.replace(/^\/([a-z])\//, '$1:/');
   return v;
@@ -177,6 +178,10 @@ function deleteTargets(seg) {
     .map(cleanTarget);
 }
 
+function stripRedirects(seg) {
+  return seg.replace(/(?:(?<=\s)\d+)?(?:&>>?|[<>]+[&|]?)[^\S\n]*[^\s|&;<>]*/g, ' ');
+}
+
 function isFsDeleteCommand(seg) {
   if (/\brm\b[^|&;\n]*\s-\w*r/i.test(seg)) return true;
   if (/\brm\b[^|&;\n]*--recursive\b/i.test(seg)) return true;
@@ -190,24 +195,23 @@ function isFsDeleteCommand(seg) {
 
 function inScriptDelete(seg) {
   const pats = [
-    /\bshutil\.rmtree\s*\(\s*([^),]*)/i,
-    /\bos\.removeall\s*\(\s*([^),]*)/i,
-    /\bfs\.rm(?:sync|dirsync)?\s*\(\s*([^,)]*)/i,
-    /require\(\s*['"](?:node:)?fs['"]\s*\)\.rm(?:sync|dirsync)?\s*\(\s*([^,)]*)/i,
-    /\bfileutils\.rm_rf\s*\(?\s*([^)\s]*)/i,
-    /\brimraf(?:\.sync)?\s*\(\s*([^,)]*)/i,
-    /require\(\s*['"]rimraf['"]\s*\)(?:\.\w+)?\s*\(\s*([^,)]*)/i,
+    /\bshutil\.rmtree\s*\(\s*([^),]*)/gi,
+    /\bos\.removeall\s*\(\s*([^),]*)/gi,
+    /\bfs\.rm(?:sync|dirsync)?\s*\(\s*([^,)]*)/gi,
+    /require\(\s*['"](?:node:)?fs['"]\s*\)\.rm(?:sync|dirsync)?\s*\(\s*([^,)]*)/gi,
+    /\bfileutils\.rm_rf\s*\(?\s*([^)\s]*)/gi,
+    /\brimraf(?:\.sync)?\s*\(\s*([^,)]*)/gi,
+    /require\(\s*['"]rimraf['"]\s*\)(?:\.\w+)?\s*\(\s*([^,)]*)/gi,
   ];
+  let worst = null;
   for (const p of pats) {
-    const m = seg.match(p);
-    if (m) {
-      const arg = (m[1] || '').trim();
-      const lit = arg.match(/^['"]([^'"]*)['"]/);
-      if (lit) return classifyTargets([cleanTarget(lit[1])]);
-      return 'ask';
+    for (const m of seg.matchAll(p)) {
+      const lit = (m[1] || '').trim().match(/^['"]([^'"]*)['"]/);
+      const c = lit ? classifyTargets([cleanTarget(lit[1])]) : 'ask';
+      if (!worst || TIER_RANK[c] > TIER_RANK[worst]) worst = c;
     }
   }
-  return null;
+  return worst;
 }
 
 const PLAIN_RUN = /[^\s'"`\\$|&;()<>#]+/y;
@@ -539,8 +543,9 @@ function sqlPayloads(seg) {
 function matchSegment(seg) {
   let best = { rank: RANK.allow, decision: 'allow' };
 
-  if (isFsDeleteCommand(seg)) {
-    const c = classifyTargets(deleteTargets(seg));
+  for (const text of new Set([seg, stripRedirects(seg)])) {
+    if (!isFsDeleteCommand(text)) continue;
+    const c = classifyTargets(deleteTargets(text));
     if (c === 'block') best = escalate(best, { rank: RANK.deny, decision: 'deny', ruleId: 'fs_recursive_delete_protected', note: 'recursive delete of a protected path' });
     else if (c === 'ask') best = escalate(best, { rank: RANK.ask, decision: 'ask', ruleId: 'fs_recursive_delete_unknown', note: 'recursive delete outside a known-safe zone' });
   }

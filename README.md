@@ -149,7 +149,7 @@ Each segment of a command is classified into the highest-severity tier it matche
 
 Five mechanisms:
 
-1. **Compound-command splitting.** The command is split on `&&`, `||`, `;`, `|`, and newlines, and every segment is judged independently. `echo ok && rm -rf ~` is not safe just because it starts with `echo`. Git pushes and branch deletes are read with their quoting and judged on their own arguments, wherever they sit in the line, so `git push origin main && git branch -d topic` is allowed while `git push origin topic && git branch -D main` is not.
+1. **Compound-command splitting.** The command is split on `&&`, `||`, `;`, `|`, `&`, and newlines, and every segment is judged independently. `echo ok && rm -rf ~` is not safe just because it starts with `echo`. Git pushes and branch deletes are read with their quoting and judged on their own arguments, wherever they sit in the line, so `git push origin main && git branch -d topic` is allowed while `git push origin topic && git branch -D main` is not.
 2. **Binary-path and flag normalization.** Segments are lowercased, whitespace-collapsed, and absolute tool paths are stripped (`/usr/bin/git` becomes `git`), so a full path cannot slip a rule. Flag clusters (`-rf`, `-fr`, `-Rf`) are matched as sets, not literal strings.
 3. **Interpreter-body re-scan.** The string bodies of `bash -c`, `sh -c`, `python -c`, `node -e`, `perl`, `ruby`, `php`, `powershell -Command`, and `cmd /c`, plus heredocs and `$(...)`/backtick command substitutions, are extracted and re-analyzed. A `rm -rf /` hidden inside `bash -c "..."` is caught.
 4. **Path classification, not keyword matching.** A delete is judged by resolving its target against three sets (danger, safe, unknown), not by whether the word `rm` appears. That is what lets `rm -rf node_modules` through while blocking `rm -rf ~`, and it is driven by your config.
@@ -162,7 +162,7 @@ The rule packs live in `guard-rules.js` (database, device, Windows storage/ops, 
 - No default-deny for every unknown verb. `cp`, `mv`, `tee`, and house aliases the rule set has not seen will pass. Moving a file is not the same as destroying its contents, and default-denying everything trades accident-prevention for constant friction. If you want that posture, add the verbs to the rule packs.
 - No dynamic-value resolution. `rm -rf "$TARGET"` is judged on the literal `"$TARGET"`, which is not a protected path, so it becomes an ask, not a block. Static analysis cannot know what the variable holds.
 - No guard on *local* deletion of other branches (`git branch -D topic`). It is recoverable from the reflog. Only `main`, `master` and `HEAD` are protected.
-- No network-exfiltration shape detection, and no read-side secret protection. Those are different, complementary guards. For blocking an agent from reading credential files into its context, see the sister hook [claude-code-cred-guard](https://github.com/Yodaisgaming/claude-code-cred-guard).
+- No network-exfiltration shape detection, and no read-side secret protection. Those are different, complementary guards. For blocking an agent from reading credential files into its context, see the sister hook [claude-code-cred-guard](https://github.com/seelig-ai/claude-code-cred-guard).
 
 Known accepted residuals, in the fail-closed spirit of erring toward a block:
 
